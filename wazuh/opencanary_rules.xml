@@ -1,0 +1,89 @@
+<!--
+  OpenCanary honeypot rules (Wazuh 4.14). File: /var/ossec/etc/rules/opencanary_rules.xml
+  Events arrive as JSON (agent localfile log_format=json), so the built-in JSON decoder
+  fills data.logtype, data.src_host, data.dst_port, data.logdata.* for us.
+  Logtype codes: opencanary/logger.py (thinkst/opencanary).
+  A honeypot has no legitimate users: anything that touches it is worth a look.
+-->
+<group name="opencanary,honeypot,">
+
+  <!-- Base: any event from our canary node -->
+  <rule id="100300" level="6">
+    <decoded_as>json</decoded_as>
+    <field name="node_id">^nas01$</field>
+    <description>OpenCanary: honeypot event from $(src_host)</description>
+  </rule>
+
+  <!-- SSH -->
+  <rule id="100301" level="8">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^4000$</field>
+    <description>OpenCanary: SSH connection to honeypot from $(src_host)</description>
+    <mitre><id>T1021.004</id></mitre>
+  </rule>
+  <rule id="100302" level="3">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^4001$</field>
+    <description>OpenCanary: SSH client version from $(src_host): $(logdata.REMOTEVERSION)</description>
+  </rule>
+  <rule id="100303" level="10">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^4002$</field>
+    <description>OpenCanary: SSH login attempt on honeypot from $(src_host) as $(logdata.USERNAME)</description>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+
+  <!-- HTTP -->
+  <rule id="100304" level="6">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^3000$</field>
+    <description>OpenCanary: HTTP request to honeypot from $(src_host)</description>
+    <mitre><id>T1595</id></mitre>
+  </rule>
+  <rule id="100305" level="10">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^3001$</field>
+    <description>OpenCanary: HTTP login attempt on fake NAS from $(src_host) as $(logdata.USERNAME)</description>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+
+  <!-- FTP / Telnet logins -->
+  <rule id="100306" level="10">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^2000$</field>
+    <description>OpenCanary: FTP login attempt on honeypot from $(src_host) as $(logdata.USERNAME)</description>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+  <rule id="100307" level="10">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^6001$</field>
+    <description>OpenCanary: Telnet login attempt on honeypot from $(src_host) as $(logdata.USERNAME)</description>
+    <mitre><id>T1110</id></mitre>
+  </rule>
+
+  <!-- Port scan (only if portscan module is turned on later) -->
+  <rule id="100308" level="8">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^5001$|^5002$|^5003$|^5004$|^5005$</field>
+    <description>OpenCanary: port scan of honeypot from $(src_host)</description>
+    <mitre><id>T1046</id></mitre>
+  </rule>
+
+  <!-- One source touching the honeypot over and over = someone exploring the network -->
+  <rule id="100310" level="12" frequency="6" timeframe="120" ignore="300">
+    <if_matched_group>opencanary</if_matched_group>
+    <same_field>src_host</same_field>
+    <description>OpenCanary: $(src_host) hit the honeypot 6+ times in 2 minutes (likely recon or brute force)</description>
+    <mitre><id>T1046</id><id>T1110</id></mitre>
+  </rule>
+
+</group>
+
+<group name="opencanary_system,">
+  <!-- OpenCanary's own startup/status messages: keep out of the honeypot alert groups -->
+  <rule id="100309" level="2">
+    <if_sid>100300</if_sid>
+    <field name="logtype">^1000$|^1001$|^1002$|^1003$|^1004$|^1005$</field>
+    <description>OpenCanary: service status message</description>
+  </rule>
+</group>
