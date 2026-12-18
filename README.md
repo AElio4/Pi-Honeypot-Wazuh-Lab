@@ -1,5 +1,14 @@
 # Raspberry Pi Honeypot with OpenCanary and Wazuh
 
+> **TL;DR**
+> * **Built:** a fake Synology NAS on a 1 GB Raspberry Pi 5 (OpenCanary), running without root, feeding my Wazuh SIEM.
+> * **Detected:** every decoy login I attempted, plus a level 12 correlation alert when one host kept probing it, all mapped to MITRE ATT&CK.
+> * **Skills:** detection engineering (custom Wazuh rules), Linux hardening, and troubleshooting five real problems, including a false positive I caught in my own leak check.
+
+## Why I Built This
+
+I've been building my own homelab. I interviewed for a couple of jobs that asked very specific questions about how Active Directory worked. I've taken certifications, and plan on taking more, but hands-on learning is what matters for real-world applications. The homelab is my attempt to build an enterprise network at home with things I already have. A honeypot is something I'd expect a real enterprise network to use to curb a growing hostile internet. My build is simple, but the idea is there.
+
 ## Project Overview
 
 This project turns a 1 GB Raspberry Pi 5 into a network honeypot that pretends to be a Synology NAS called `nas01`. It runs fake SSH, FTP, Telnet and web login services with OpenCanary. Nothing legitimate on my network ever talks to it, so any connection is worth an alert.
@@ -39,7 +48,8 @@ The build did not go cleanly. A missed save, a password prompt that swallowed a 
 * Custom Wazuh rules and frequency-based correlation
 * MITRE ATT&CK mapping
 * Log pipeline validation with `wazuh-logtest`
-* Responding to leaked secrets: key rotation, log scrubbing, password rotation
+* Responding to exposed secrets: password rotation, SSH key rotation, clearing logs
+* Spotting a false positive and tracing it to its cause
 * SSH host key verification
 
 ---
@@ -186,7 +196,7 @@ I installed agent 4.14.11 (matching the manager) from the Wazuh apt repository, 
 
 ## Step 8: Attacking the Honeypot
 
-From my Mac I tried to log in to the fake SSH three times, logged in to the fake NAS web page, and tried the fake FTP server. Every attempt was refused, as it should be.
+From my Mac I tried to log in to the fake SSH three times, tried to log in to the fake NAS web page, and tried the fake FTP server. Every attempt was refused, as it should be.
 
 <img src="screenshots/10a-fake-ftp-denied.png" width="700">
 
@@ -196,9 +206,7 @@ OpenCanary recorded everything, including the usernames and passwords I typed:
 
 ## Step 9: The Alerts
 
-Wazuh raised an alert for every stage: the SSH connection (100301), client version (100302), three SSH logins (100303), the NAS web login (100305), the FTP login (100306), and the level 12 burst rule (100310) on the sixth hit.
-
-<img src="screenshots/12-wazuh-opencanary-alerts.png" width="900">
+Wazuh raised an alert for every stage: the SSH connection (100301), client version (100302), three SSH logins (100303), the NAS web login (100305), the FTP login (100306), and the level 12 burst rule (100310) on the sixth hit (see the screenshot under [Final Result](#final-result)).
 
 The burst alert carries both MITRE techniques, and its `previous_output` field holds the earlier events that built up to it, so an analyst can see the whole chain from one alert.
 
@@ -214,6 +222,16 @@ Every OpenCanary field is searchable in Wazuh, down to the attacker's browser:
 Yes. After 22 hours running OpenCanary and the Wazuh agent, the Pi used 346 MiB with 644 MiB available, and that includes the operating system.
 
 <img src="screenshots/14-pi-memory-and-uptime.png" width="800">
+
+## If This Alert Fired for Real
+
+Nothing legitimate talks to `nas01`, so a level 12 burst alert means a device on my network is scanning or guessing passwords. My response would be:
+
+1. **Identify the source.** Take `data.src_host` from the alert and look it up in the router's DHCP list and the Pi-hole query log to find which device it is and what it has been contacting.
+2. **Check what it tried.** The OpenCanary fields show which services and which usernames and passwords it used. Real usernames from my network would point to stolen credentials, not a random bot.
+3. **Look for other activity.** Search Wazuh for the same IP on the domain controller (failed logons, new accounts).
+4. **Contain it.** Block the device at the router or pull it off the network, then rebuild or investigate it before letting it back on.
+5. **Tune.** If it turns out to be something harmless (for example a network scanner app), document it and exclude that one host instead of raising the threshold for everyone.
 
 ---
 
@@ -268,9 +286,9 @@ The screenshot I took of that fix showed the enrollment password in the command 
 <img src="screenshots/15-ssh-with-new-honeypot-key.png" width="800">
 <img src="screenshots/16-journal-wiped-old-key-gone.png" width="900">
 
-Looking back at it later, the match was a false positive. sudo logs every command it runs, and one of those commands was my own check: `sudo grep -c "PRIVATE KEY" /var/ossec/etc/authd.pass`. The search found its own footprint in the audit log. No key had ever been pasted.
+A day later, while proofreading this write-up, something didn't add up: I knew I had never pasted a private key anywhere. My password manager doesn't even make that easy. So I went back to where the match came from. sudo logs every command it runs, and one of those commands was my own check: `sudo grep -c "PRIVATE KEY" /var/ossec/etc/authd.pass`. The search had found its own footprint in the audit log. It was a false positive.
 
-**Resolution:** No harm done, since rotating a key costs a few minutes. The lesson is the useful part: when you search a log for a string, make sure your own search (or anything you ran with that string) can't be what matches. Searching for something that only a real key contains (for example `-----BEGIN OPENSSH`), or excluding lines with `COMMAND=.*grep`, would have avoided it.
+**Resolution:** No harm done, since rotating a key costs a few minutes, and I corrected this write-up. The lesson is the useful part: when you search a log for a string, make sure your own search (or anything you ran with that string) can't be what matches. Searching for something that only a real key contains (for example `-----BEGIN OPENSSH`), or excluding lines with `COMMAND=.*grep`, would have avoided it.
 
 ### 5. "REMOTE HOST IDENTIFICATION HAS CHANGED!"
 
