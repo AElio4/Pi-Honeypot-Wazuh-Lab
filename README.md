@@ -7,7 +7,7 @@
 
 ## Why I Built This
 
-I've been building my own homelab. I interviewed for a couple of jobs that asked very specific questions about how Active Directory worked. I've taken certifications, and plan on taking more, but hands-on learning is what matters for real-world applications. The homelab is my attempt to build an enterprise network at home with things I already have. A honeypot is something I'd expect a real enterprise network to use to curb a growing hostile internet. My build is simple, but the idea is there.
+I've been building my own homelab as an attempt to make an enterprise network at home with things I already have. I've taken certifications, and plan on taking more, but hands-on learning is what matters for real-world work. A honeypot is something I'd expect a real enterprise network to use: nothing legitimate should ever touch it, so anyone who does is either lost or looking for something to break into. My build is simple, but the idea is there.
 
 ## Project Overview
 
