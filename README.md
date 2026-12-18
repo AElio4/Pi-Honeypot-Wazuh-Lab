@@ -261,7 +261,7 @@ The screenshot I took of that fix showed the enrollment password in the command 
 
 **Problem:** While cleaning up, I wanted to be sure no SSH private key had ended up on the Pi by mistake. I checked without printing anything secret: `wc -c` on the password file, then `grep -c "PRIVATE KEY"` on the file and on the sudo log (`journalctl _COMM=sudo`). The file was clean, but the sudo log returned **1** match.
 
-<img src="screenshots/troubleshooting/05-private-key-found-in-sudo-journal.png" width="700">
+<img src="screenshots/troubleshooting/05-leak-check-false-positive.png" width="700">
 
 **Investigation:** I treated it as a real leak and rotated first: a new SSH key in Bitwarden, `authorized_keys` replaced on the Pi, the new key tested in a separate window, the old key deleted, and the journal rotated and vacuumed.
 
