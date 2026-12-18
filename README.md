@@ -6,7 +6,7 @@ This project turns a 1 GB Raspberry Pi 5 into a network honeypot that pretends t
 
 OpenCanary's JSON log is shipped to my Wazuh SIEM by a Wazuh agent. I wrote custom Wazuh rules that turn each honeypot event into an alert tagged with MITRE ATT&CK, plus a level 12 correlation rule that fires when the same source keeps poking the honeypot. I then attacked it from another machine and watched the alerts come in.
 
-The build did not go cleanly. A missed save, a password prompt that swallowed a pasted command, and a private key pasted into the wrong place all turned into troubleshooting (and one small incident response) that is documented below.
+The build did not go cleanly. A missed save, a password prompt that swallowed a pasted command, an enrollment password that ended up in a screenshot, and a leak check that fooled itself all turned into troubleshooting (and one small incident response) that is documented below.
 
 ## Goals
 
@@ -243,29 +243,36 @@ Yes. After 22 hours running OpenCanary and the Wazuh agent, the Pi used 346 MiB 
 
 **Resolution:** I added the rule by itself and checked it. From then on, I ran `sudo -v` (validate: ask for the password once, run nothing) before pasting any block, so a prompt can never swallow a line.
 
-### 3. "Invalid password" on enrollment, and a leaked private key
+### 3. "Invalid password" on enrollment
 
 **Problem:** Once the port was open, the error changed to `Invalid password. Unable to add agent`.
 
 <img src="screenshots/troubleshooting/04-invalid-enrollment-password.png" width="900">
 
-**Investigation:** I had two secrets for this build: the SSH key for logging in to the Pi and the Wazuh enrollment password. I had pasted the SSH **private key** in as the enrollment password. Checking without printing anything secret (`wc -c` on the password file, and `grep -c "PRIVATE KEY"` on the file and on the sudo journal) showed the file was fixed, but sudo had logged the original command, key included, in the system journal.
+**Investigation:** The enrollment password stored on the Pi didn't match the one on the Wazuh server. A quick `grep -c` showed it wasn't the placeholder text from my notes, so it was a wrong or mistyped value.
 
-<img src="screenshots/troubleshooting/05-private-key-found-in-sudo-journal.png" width="700">
-
-**Resolution:** I wrote the real enrollment password into the agent and it connected.
+**Resolution:** I wrote the enrollment password from my password manager into the agent's `authd.pass` and restarted the agent, and it connected.
 
 <img src="screenshots/troubleshooting/06-agent-connected-cropped.png" width="900">
 
-I then treated the key as compromised:
-* Generated a new SSH key in Bitwarden, replaced `authorized_keys` on the Pi, tested the new key in a separate window, then deleted the old key.
-* Rotated and vacuumed the journal, then re-checked: zero matches.
-* The enrollment password had also appeared in a screenshot, so I rotated it on the server (`openssl rand -base64 24`). Agents that are already enrolled don't need it again, so nothing broke.
+The screenshot I took of that fix showed the enrollment password in the command line (the version above is cropped). I treated it as exposed and rotated it on the server (`openssl rand -base64 24`). Agents that are already enrolled don't need it again, so nothing broke. I also deleted `authd.pass` from the Pi once it had enrolled.
+
+### 4. A leak check that found itself
+
+**Problem:** While cleaning up, I wanted to be sure no SSH private key had ended up on the Pi by mistake. I checked without printing anything secret: `wc -c` on the password file, then `grep -c "PRIVATE KEY"` on the file and on the sudo log (`journalctl _COMM=sudo`). The file was clean, but the sudo log returned **1** match.
+
+<img src="screenshots/troubleshooting/05-private-key-found-in-sudo-journal.png" width="700">
+
+**Investigation:** I treated it as a real leak and rotated first: a new SSH key in Bitwarden, `authorized_keys` replaced on the Pi, the new key tested in a separate window, the old key deleted, and the journal rotated and vacuumed.
 
 <img src="screenshots/15-ssh-with-new-honeypot-key.png" width="800">
 <img src="screenshots/16-journal-wiped-old-key-gone.png" width="900">
 
-### 4. "REMOTE HOST IDENTIFICATION HAS CHANGED!"
+Looking back at it later, the match was a false positive. sudo logs every command it runs, and one of those commands was my own check: `sudo grep -c "PRIVATE KEY" /var/ossec/etc/authd.pass`. The search found its own footprint in the audit log. No key had ever been pasted.
+
+**Resolution:** No harm done, since rotating a key costs a few minutes. The lesson is the useful part: when you search a log for a string, make sure your own search (or anything you ran with that string) can't be what matches. Searching for something that only a real key contains (for example `-----BEGIN OPENSSH`), or excluding lines with `COMMAND=.*grep`, would have avoided it.
+
+### 5. "REMOTE HOST IDENTIFICATION HAS CHANGED!"
 
 **Problem:** When I SSHed to port 22 to attack the honeypot, my Mac refused with a possible man-in-the-middle warning.
 
@@ -280,13 +287,14 @@ I then treated the key as compromised:
 ## Security Notes
 
 * No real credentials are in this repo or its screenshots. The passwords visible in the OpenCanary log are junk I typed at the honeypot.
-* The enrollment password and the original SSH key were both rotated after exposure (see Problem 3).
+* The enrollment password was rotated after it appeared in a screenshot (Problem 3). The SSH key was rotated as a precaution (Problem 4).
 * The honeypot's real SSH is unreachable from anything but my admin devices, and the honeypot service has no root access.
 
 ## Lessons Learned
 
 * **Check each step's output before moving on.** Two failures (the unsaved file and the missing firewall rule) were silent until a later step depended on them.
-* **Know which secret is which.** An SSH key and an enrollment password look nothing alike once you're tired, and a wrong paste can end up in logs. A leading space keeps a command out of shell history, but sudo still logs it.
+* **Screenshots and logs leak secrets.** A leading space keeps a command out of shell history, but sudo still logs it, and a screenshot captures whatever is on screen.
+* **Make sure a check can't match itself.** My leak search hit the audit log entry of the search itself. Verify a surprising result before acting on it, even when acting is cheap.
 * **Rotate anything that touched a screenshot or a log.** It takes minutes and closes the question for good.
 * **Test detections offline first.** `wazuh-logtest` proved the rules before any real traffic, which made the later agent problems easier to isolate.
 * **Least privilege costs almost nothing.** The sandboxed service took a few extra lines over running it as root.
