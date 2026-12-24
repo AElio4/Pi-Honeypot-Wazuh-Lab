@@ -34,7 +34,7 @@ A honeypot is a machine you expect someone to attack, so I didn't want it runnin
 
 ## The Honeypot That Went Quiet
 
-I installed the Wazuh agent on the Pi and it started normally, but the honeypot never showed up in the dashboard. A honeypot that can't raise an alert is just a computer with bad passwords, so nothing else mattered until this worked.
+I installed the Wazuh agent on the Pi and it started normally, but the honeypot never showed up in the dashboard. A honeypot that can't raise an alert isn't doing its job, so nothing else mattered until this worked.
 
 The agent's log showed where it was stuck. It couldn't reach the Wazuh server on port 1515, the port new agents use to sign up:
 
